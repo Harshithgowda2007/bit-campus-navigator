@@ -25,6 +25,7 @@
       <button id="swap" type="button">Swap</button>
       <button id="pick" type="button" aria-pressed="false">Set start on map</button>
       <button id="gps" type="button" aria-pressed="false">Use my location</button>
+      <button id="mic" type="button" aria-pressed="false">Speak</button>
     </div>
     <div class="row" id="calrow" hidden><button id="cal" type="button" aria-pressed="false">Correct my position</button></div>
     <p class="note" id="status" role="status"></p>
@@ -47,7 +48,13 @@
     <div class="legend"><span><i></i>Your route</span><span><i class="p"></i>Walkway</span><span><i class="q"></i>Walkway to verify</span><span>Layout adapted from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> and a hand sketch</span></div>
   </section>
 
-  <section id="route" aria-live="polite"><h2>Directions</h2><p class="summary" id="summary"></p><ol id="steps"></ol><p class="note warn" id="routewarn" hidden></p></section>
+  <section id="route" aria-live="polite"><h2>Directions</h2>
+    <div class="row voicebox" id="voicebox" aria-live="off">
+      <button id="speak" type="button" aria-pressed="false">Read aloud</button>
+      <label class="chk" for="autospeak"><input type="checkbox" id="autospeak"> Speak new routes</label>
+      <label class="chk" for="livevoice"><input type="checkbox" id="livevoice"> Voice while walking</label>
+    </div>
+<p class="summary" id="summary"></p><ol id="steps"></ol><p class="note warn" id="routewarn" hidden></p></section>
 
   <section id="floors">
     <h2>Main Building floors</h2>

@@ -68,3 +68,13 @@ svg text{font-family:var(--display);font-weight:600;fill:var(--ink);text-anchor:
 #roomlist{margin:8px 0 0;padding-left:18px}
 details summary{cursor:pointer;font:600 18px var(--display)}
 textarea{min-height:90px;resize:vertical;margin-top:8px}
+
+/* voice controls and room details */
+.voicebox{margin:0 0 10px;align-items:center}
+.chk{display:flex;align-items:center;gap:6px;margin:0;font-weight:500;color:var(--ink)}
+.chk input{width:auto;margin:0}
+#roomlist{list-style:none;padding-left:0}
+#roomlist li{border-bottom:1px solid var(--line)}
+#roomlist li>button{width:100%;text-align:left;border:0;border-radius:0;background:none;padding:8px 2px;font-weight:600}
+.roomdetail{padding:0 2px 10px}
+.roomdetail img{display:block;width:100%;max-width:300px;border-radius:4px;margin:8px 0}
