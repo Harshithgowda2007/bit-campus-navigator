@@ -7,7 +7,7 @@ const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 const place=id=>PLACES.find(p=>p.id===id);
 
 let custom=null;            // {pt, snap, a, b, way, check, label}
-let floor="G", mode=null, rooms=[], destRoom=null, cardId=null;
+let floor="G", mode=null, rooms=[], destRoom=null, cardId=null, openRoom=null;
 
 const EDGES=[];
 WAYS.forEach(([name,list,check])=>{for(let i=1;i<list.length;i++)EDGES.push({a:list[i-1],b:list[i],name,check:!!check})});
@@ -50,12 +50,12 @@ function directions(r){
     const h=Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI, name=r.used[i].name, last=legs[legs.length-1];
     const turn=last?((h-last.h+540)%360)-180:0;
     if(last&&last.name===name&&Math.abs(turn)<50){last.len+=len;last.h=h}
-    else legs.push({name,len,h,turn,dir:compass(a,b)});
+    else legs.push({name,len,h,turn,dir:compass(a,b),start:a});
   }
   return legs.map((l,i)=>{
     const m=Math.max(5,Math.round(l.len/5)*5);
     const verb=i===0?`Head ${l.dir} along`:Math.abs(l.turn)<35?"Continue onto":l.turn>0?"Turn right onto":"Turn left onto";
-    return `${verb} ${l.name} for about ${m} m.`;
+    return {text:`${verb} ${l.name} for about ${m} m.`,start:l.start};
   });
 }
 
@@ -68,14 +68,18 @@ function update(refit){
   if(!r){$("summary").textContent="Choose a starting point";drawRoute();return}
   const arrived=r.metres<1;
   $("summary").textContent=arrived?"You are already there":`About ${Math.round(r.metres/5)*5} m, ${Math.max(1,Math.round(r.metres/72))} min walk`;
-  directions(r).forEach(s=>el("li",{},ol,s));
+  r.legs=directions(r);r.legs.forEach(s=>el("li",{},ol,s.text));
   const end=r.path[r.path.length-1];
   const door={e1:"Entrance 1",e2:"Entrance 2",e3:"Entrance 3"}[end];
   el("li",{},ol,to==="main"&&door?`Arrive at the Main Building, ${door}.`:`Arrive at ${t.name}.`);
   if(destRoom&&to==="main")el("li",{},ol,`Inside, go to ${destRoom.floor==="G"?"the ground floor":"floor "+destRoom.floor} for ${destRoom.room} ${destRoom.name}. Stairs and lifts are not mapped yet.`);
   if(r.used.some(e=>e.check)){$("routewarn").hidden=false;$("routewarn").textContent="Part of this route is unconfirmed (dashed on the map). Walk it once to check."}
   drawRoute();
-  if(refit)fitPoints(r.pts,70);
+  if(refit){
+    fitPoints(r.pts,70);spokenKeys.clear();
+    /* while walking with live voice on, liveGuide() speaks instead */
+    if(canSpeak&&!($("livevoice").checked&&from==="me")){if($("autospeak").checked)speakLines(routeLines());else stopSpeech()}
+  }
 }
 
 /* ---- map drawing ---- */
@@ -200,6 +204,7 @@ function showGps(){
   sv("circle",{cx:p[0],cy:p[1],r:6,fill:"var(--accent)",stroke:"var(--panel)","stroke-width":2},layerMe);
   $("status").textContent=`Location found, accurate to about ${Math.round(accuracy)} m.`+(accuracy>30?" That is too rough to tell nearby buildings apart.":"");
   if($("from").value==="me"||!routedOnce){setCustom(p,"My location");update(!routedOnce);routedOnce=true}
+  liveGuide();
 }
 function calibrate(p){if(!raw)return;offset=[p[0]-raw[0],p[1]-raw[1]];store.set("bit-offset",offset);showGps();$("status").textContent="Position corrected on this device."}
 $("gps").onclick=()=>{
@@ -227,11 +232,11 @@ $("q").addEventListener("input",()=>{
   const words=$("q").value.toLowerCase().split(/\s+/).filter(Boolean),ul=$("results");ul.textContent="";ul.hidden=!words.length;
   if(!words.length)return;
   const has=s=>words.every(w=>s.toLowerCase().includes(w));
-  const hits=[...rooms.filter(r=>has(r.room+" "+r.name)).map(r=>({title:`${r.room} ${r.name}`,sub:`Main Building, floor ${r.floor}`,room:r})),
+  const hits=[...rooms.filter(r=>has(r.room+" "+r.name+" "+(r.details||""))).map(r=>({title:`${r.room} ${r.name}`,sub:`Main Building, floor ${r.floor}`,room:r})),
     ...PLACES.filter(p=>has(p.name+" "+p.words+" "+p.group)).map(p=>({title:p.name,sub:p.group,id:p.id}))].slice(0,30);
   if(!hits.length){el("li",{class:"note"},ul,"No match. If it is a classroom or department, add it under “Add classrooms and departments”.");return}
   hits.forEach(h=>{const b=el("button",{type:"button"},el("li",{},ul));el("span",{},b,h.title);el("small",{},b,h.sub);
-    b.onclick=()=>{destRoom=h.room||null;$("to").value=h.room?"main":h.id;if(h.room){floor=h.room.floor;drawFloor()}ul.hidden=true;$("q").value="";update(true)}});
+    b.onclick=()=>{destRoom=h.room||null;$("to").value=h.room?"main":h.id;openRoom=h.room||null;if(h.room){floor=h.room.floor;drawFloor()}ul.hidden=true;$("q").value="";update(true)}});
 });
 
 /* ---- floors and rooms ---- */
@@ -252,7 +257,16 @@ function drawFloor(){
   if(floor==="G")[["1",105,200],["2",105,15],["3",180,145]].forEach(([n,x,y])=>{const g=sv("g",{class:"pin"},s);sv("circle",{cx:x,cy:y,r:11},g);sv("text",{x,y:y+4.5,style:"font-size:13px"},g,n);g.onclick=()=>{$("to").value="entrance-"+n;destRoom=null;update(true)}});
   const ul=$("roomlist");ul.textContent="";
   const here=rooms.filter(r=>r.floor===floor);
-  here.forEach(r=>el("li",{},ul,`${r.room} ${r.name}`));
+  here.forEach(r=>{
+    const li=el("li",{},ul),open=openRoom===r;
+    const b=el("button",{type:"button","aria-expanded":open},li,`${r.room} ${r.name}`);
+    const d=el("div",{class:"roomdetail"},li);d.hidden=!open;
+    if(r.details)el("p",{class:"note"},d,r.details);
+    if(r.photo){const im=el("img",{src:r.photo,alt:`${r.room} ${r.name}`,loading:"lazy"},d);im.onerror=()=>{im.hidden=true}}
+    const go=el("button",{type:"button",class:"primary"},d,"Take me here");
+    go.onclick=()=>{destRoom=r;$("to").value="main";openRoom=r;update(true)};
+    b.onclick=()=>{openRoom=open?null:r;drawFloor()};
+  });
   $("floornote").textContent=(here.length?"":"No rooms added for this floor yet. ")+"This outline is a schematic. Rooms, stairs and lifts will be placed once floor plans are available."+(floor==="G"?" Tap a numbered entrance to route there.":"");
 }
 $("saverooms").onclick=()=>{
@@ -262,12 +276,109 @@ $("saverooms").onclick=()=>{
   drawFloor();update();
 };
 
+/* ---- voice: read aloud, walking prompts, voice search (browser speech, no key needed) ---- */
+const canSpeak="speechSynthesis" in window&&"SpeechSynthesisUtterance" in window;
+let speaking=false,speechRun=0,listening=null;
+const spokenKeys=new Set();
+const spoken=s=>s.replace(/(\d+) m\b/g,"$1 metres").replace(/(\d+) min\b/g,"$1 minute").replace(/K\.R\./g,"K R").replace(/V\.V\./g,"V V");
+function routeLines(){
+  const out=[$("summary").textContent,...[...$("steps").children].map(li=>li.textContent)];
+  if(!$("routewarn").hidden)out.push("Part of this route is unconfirmed. Walk it once to check.");
+  return out.filter(Boolean).map(spoken);
+}
+function setSpeakUI(on){speaking=on;$("speak").setAttribute("aria-pressed",on);$("speak").textContent=on?"Stop":"Read aloud"}
+function stopSpeech(){if(!canSpeak)return;speechRun++;speechSynthesis.cancel();setSpeakUI(false)}
+function speakLines(lines){
+  if(!canSpeak||!lines.length)return;
+  speechSynthesis.cancel();const run=++speechRun;
+  const vs=speechSynthesis.getVoices(),voice=vs.find(v=>v.lang==="en-IN")||vs.find(v=>v.lang.startsWith("en"))||null;
+  lines.forEach((t,i)=>{
+    const u=new SpeechSynthesisUtterance(t);u.lang=voice?voice.lang:"en-IN";if(voice)u.voice=voice;u.rate=.95;
+    if(i===lines.length-1)u.onend=()=>{if(run===speechRun)setSpeakUI(false)};
+    u.onerror=()=>{if(run===speechRun)setSpeakUI(false)};
+    speechSynthesis.speak(u);
+  });
+  setSpeakUI(true);
+}
+/* Walking prompts. The route is rebuilt from the phone's position on every GPS fix,
+   so legs[0] is where you are now and legs[1].start is the next turn. */
+function liveGuide(){
+  if(!canSpeak||!$("livevoice").checked||!current||$("from").value!=="me")return;
+  const say=(key,lines)=>{if(spokenKeys.has(key))return;spokenKeys.add(key);speakLines(lines)};
+  const to=$("to").value,legs=current.legs||[];
+  if(current.metres<15){
+    const lines=[`You have arrived at ${place(to).name}.`];
+    if(destRoom&&to==="main")lines.push(spoken($("steps").lastElementChild.textContent));
+    say("arrive-"+to,lines);return;
+  }
+  say("start-"+to,routeLines().slice(0,2));
+  if(legs.length>1){
+    const d=dist(current.pts[0],legs[1].start)*GEO.mpu,t=legs[1].text;
+    if(d<20)say(t+legs[1].start,[`In ${Math.max(5,Math.round(d/5)*5)} metres, ${spoken(t.charAt(0).toLowerCase()+t.slice(1))}`]);
+  }
+}
+/* Voice search: "take me to the canteen", "MBA block", "room 101" */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+function heard(text){
+  const words=text.toLowerCase().replace(/[.,!?]/g," ")
+    .replace(/\b(take me to|take me|go to|navigate to|directions to|show me|where is|find|the|a|room|number|no)\b/g," ")
+    .split(/\s+/).filter(Boolean);
+  if(!words.length)return false;
+  const has=s=>words.every(w=>s.toLowerCase().includes(w));
+  const room=rooms.find(r=>has(r.room+" "+r.name+" "+(r.details||"")));
+  const p=room?null:PLACES.find(x=>has(x.name+" "+x.words+" "+x.group));
+  if(!room&&!p)return false;
+  destRoom=room||null;$("to").value=room?"main":p.id;
+  if(room){floor=room.floor;openRoom=room;drawFloor()}
+  update(true);
+  speakLines([`Taking you to ${room?room.room+" "+room.name:p.name}.`,...routeLines()]);
+  return true;
+}
+function micDone(){listening=null;$("mic").setAttribute("aria-pressed","false");$("mic").textContent="Speak"}
+$("mic").onclick=()=>{
+  if(listening){listening.stop();return}
+  stopSpeech();
+  const r=new SR();listening=r;r.lang="en-IN";r.interimResults=false;r.maxAlternatives=1;
+  $("mic").setAttribute("aria-pressed","true");$("mic").textContent="Listening…";
+  $("status").textContent="Say a place, for example “take me to the canteen”.";
+  r.onresult=e=>{
+    const t=e.results[0][0].transcript;
+    if(heard(t))$("status").textContent=`Heard “${t}”.`;
+    else{$("status").textContent=`Heard “${t}”, but no matching place was found.`;speakLines(["Sorry, I could not find that place."])}
+  };
+  r.onerror=e=>{$("status").textContent=e.error==="not-allowed"||e.error==="service-not-allowed"?"The microphone is blocked. Allow it in your browser settings to use voice search.":e.error==="no-speech"?"I did not hear anything. Try again.":"Voice search is not available right now."};
+  r.onend=micDone;
+  try{r.start()}catch(_){micDone()}
+};
+$("speak").onclick=()=>{if(speaking)stopSpeech();else if(current)speakLines(routeLines())};
+$("autospeak").checked=store.get("bit-autospeak")===true;
+$("livevoice").checked=store.get("bit-livevoice")===true;
+$("autospeak").onchange=()=>{store.set("bit-autospeak",$("autospeak").checked);if($("autospeak").checked&&current)speakLines(routeLines())};
+$("livevoice").onchange=()=>{
+  store.set("bit-livevoice",$("livevoice").checked);spokenKeys.clear();
+  if(!$("livevoice").checked)return;
+  if($("from").value==="me")liveGuide();else $("status").textContent="Tap “Use my location” so you can be guided as you walk."
+};
+if(!canSpeak)$("voicebox").hidden=true;
+if(!SR)$("mic").hidden=true;
+addEventListener("pagehide",()=>{if(canSpeak)speechSynthesis.cancel()});
+
 /* ---- start ---- */
 fillSelects();drawMap();
 const savedText=store.get("bit-rooms");
 if(typeof savedText==="string"){$("roomtext").value=savedText;rooms=BASE_ROOMS.concat(parseRooms(savedText).good)}else rooms=BASE_ROOMS.slice();
 $("from").value="main-gate";$("to").value="nmb";
-function fromHash(){const m=location.hash.match(/^#at-([a-z0-9-]+)$/);if(m&&m[1]!=="main"&&place(m[1])){$("from").value=m[1];$("status").textContent=`Starting from ${place(m[1]).name}.`;return true}return false}
+/* QR / share links: #at-<place> sets the start, #to-<place> sets the destination, e.g. #at-main-gate&to-nmb */
+function fromHash(){
+  let ok=false;
+  location.hash.replace(/^#/,"").split("&").forEach(tok=>{
+    const m=tok.match(/^(at|to)-([a-z0-9-]+)$/);
+    if(!m||!place(m[2]))return;
+    if(m[1]==="at"&&m[2]!=="main"){$("from").value=m[2];$("status").textContent=`Starting from ${place(m[2]).name}.`;ok=true}
+    if(m[1]==="to"){$("to").value=m[2];destRoom=null;ok=true}
+  });
+  return ok;
+}
 fromHash();addEventListener("hashchange",()=>{if(fromHash())update(true)});
 drawFloor();home();update();
 let lastW=0;new ResizeObserver(()=>{const w=Math.round(size().w);if(w!==lastW){lastW=w;home()}}).observe(map);

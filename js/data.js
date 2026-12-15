@@ -2,7 +2,11 @@
 /* x,y are map units traced from the OpenStreetMap screenshot (north is up). */
 const GEO = { x:189, y:310, lat:12.954859, lng:77.574224, mpu:0.29 }; // anchor and metres per unit are estimates
 const FLOORS = ["G","1","2","3","4","5","6"];
-const BASE_ROOMS = []; // e.g. {room:"", name:"", floor:"G"}
+/* Rooms shown to everyone. One line per room, floors "G" and "1" to "6".
+   details and photo are optional. Put photos in the photos folder, about 800 px wide.
+   Example:
+   {room:"101", name:"CSE Seminar Hall", floor:"1", details:"Capacity 60. Projector and AC.", photo:"photos/room-101.jpg"}, */
+const BASE_ROOMS = [];
 
 const NODES = {
   rvs:[114,146], kn:[114,173], mg:[114,430], kl:[114,563],
